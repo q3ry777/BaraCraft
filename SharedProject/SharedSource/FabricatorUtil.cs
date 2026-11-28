@@ -16,6 +16,18 @@ public static class FabricatorUtil
     private const BindingFlags Flags = BindingFlags.NonPublic | BindingFlags.Instance;
     public static readonly MethodInfo? StartMethod = typeof(Fabricator).GetMethod("StartFabricating", Flags);
     private static readonly FieldInfo? RecipesField = typeof(Fabricator).GetField("fabricationRecipes", Flags);
+    private static readonly FieldInfo? AmountRemainingField = typeof(Fabricator).GetField("amountRemaining", Flags);
+
+    /// <summary>
+    /// Сколько штук сделать за один запуск. Фабрикатор сам повторяет цикл, пока amountRemaining &gt; 0 и хватает ингредиентов
+    /// (ровно так же сервер ставит его, когда игрок жмёт кнопку в окне фабрикатора).
+    /// </summary>
+    public static bool TrySetAmountRemaining(Fabricator fab, int amount)
+    {
+        if (AmountRemainingField == null) { return false; }
+        AmountRemainingField.SetValue(fab, amount);
+        return true;
+    }
 
     private static readonly IDebugConsole Console = PluginServiceProvider.GetService<IDebugConsole>();
 

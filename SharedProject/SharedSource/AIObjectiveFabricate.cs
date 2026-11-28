@@ -50,7 +50,7 @@ public class AIObjectiveFabricate : AIObjective
 
     protected override void Act(float deltaTime)
     {
-        timeout -= deltaTime;
+        if (!started) { timeout -= deltaTime; } // таймаут — только на дорогу и запуск, а не на сам крафт
         if (recipe == null) { FabricatorUtil.Log("recipe not found, abandoning"); Abandon = true; return; }
         if (timeout <= 0) { FabricatorUtil.Log("timed out, abandoning"); Abandon = true; return; }
         if (subObjectives.Any()) { return; }
@@ -71,10 +71,15 @@ public class AIObjectiveFabricate : AIObjective
             return;
         }
 
+        // Количество берём из ползунка в окне фабрикатора (его задаёт игрок; значение синхронизируется с сервером).
+        int amount = fab.AmountToFabricate;
+        if (!FabricatorUtil.TrySetAmountRemaining(fab, amount)) { amount = 1; }
+
         // с выбранным фабрикатором он берёт ингредиенты и из инвентаря бота, и из связанных шкафов
         character.SelectedItem = fab.Item;
         FabricatorUtil.StartMethod.Invoke(fab, new object?[] { recipe, character, true });
         started = fab.IsActive;
+        if (started) { FabricatorUtil.Log($"started: {amount} x '{recipe.TargetItemPrefabIdentifier}'"); }
         if (!started)
         {
             FabricatorUtil.Log("crafting did not start (missing ingredients / no power / output slot full)");
