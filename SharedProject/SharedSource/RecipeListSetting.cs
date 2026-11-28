@@ -11,7 +11,7 @@ namespace BotFabricate;
 
 /// <summary>
 /// Список рецептов для меню приказа: хранится как "id1,id2,...".
-/// Менять может только хост (владелец) или клиент с правом ManageSettings; значение синхронизируется всем.
+/// Менять может только хост или клиент с правом ManageSettings; значение синхронизируется всем.
 /// </summary>
 public class RecipeListSetting : BaseSetting<string>
 {
@@ -22,7 +22,7 @@ public class RecipeListSetting : BaseSetting<string>
         SyncMode = SettingSyncMode.ServerAuthority;
         ShowInUI = true;
         IsAllowedToSet = (_, client) =>
-            client == null || client.IsOwner || client.HasPermission(ClientPermissions.ManageSettings);
+            client == null || client.HasPermission(ClientPermissions.ManageSettings); // у хоста есть все права
     }
 
     public override void Load(XElement element)
