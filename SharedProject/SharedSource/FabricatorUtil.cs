@@ -1,6 +1,7 @@
 #nullable enable
 using Barotrauma;
 using Barotrauma.Items.Components;
+using Barotrauma.Plugins;
 using Microsoft.Xna.Framework;
 using System.Collections.Generic;
 using System.Collections.Immutable;
@@ -16,7 +17,10 @@ public static class FabricatorUtil
     public static readonly MethodInfo? StartMethod = typeof(Fabricator).GetMethod("StartFabricating", Flags);
     private static readonly FieldInfo? RecipesField = typeof(Fabricator).GetField("fabricationRecipes", Flags);
 
-    public static void Log(string text) => DebugConsole.NewMessage("[BotFabricate] " + text, Color.Cyan);
+    private static readonly IDebugConsole Console = PluginServiceProvider.GetService<IDebugConsole>();
+
+    /// <summary>Пишет в консоль F3; префикс с именем мода добавляет игра.</summary>
+    public static void Log(string text) => Console.NewMessage(text, Color.Cyan);
 
     public static IEnumerable<FabricationRecipe> GetRecipes(Fabricator fab) =>
         RecipesField?.GetValue(fab) is ImmutableDictionary<uint, FabricationRecipe> d
