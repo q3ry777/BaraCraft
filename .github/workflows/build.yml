@@ -1,0 +1,49 @@
+name: Build mod
+
+on:
+  push:
+    branches: [ main, master ]
+    tags: [ "v*" ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write   # нужно только чтобы прикрепить zip к релизу по тегу
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      # Игра не нужна: сборка идёт против пакетов Barotrauma.ReferenceAssemblies.* из NuGet.
+      - name: Create UserBuildData.props
+        run: cp UserBuildData.props.example UserBuildData.props
+
+      - name: Build (Windows/Linux/Mac x Client/Server)
+        run: |
+          set -e
+          DEPLOY="$GITHUB_WORKSPACE/LocalMods"
+          for p in ClientProject/WindowsClient ClientProject/LinuxClient ClientProject/MacClient \
+                   ServerProject/WindowsServer ServerProject/LinuxServer ServerProject/MacServer; do
+            dotnet build "$p.csproj" -c Release -p:ModDeployDir="$DEPLOY"
+          done
+          ls -R "$DEPLOY/BotFabricate" | head -60
+
+      - name: Zip mod
+        run: cd LocalMods && zip -r ../BotFabricate.zip BotFabricate
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BotFabricate
+          path: BotFabricate.zip
+
+      - name: Attach to release (tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: BotFabricate.zip

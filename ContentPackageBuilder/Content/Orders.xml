@@ -1,0 +1,11 @@
+<Orders>
+  <!-- Запасные опции: пока хост не выбрал рецепты, в меню видны они.
+       После выбора мод сам подменяет Options/OptionNames/OptionTargetItems этого приказа. -->
+  <Order identifier="fabricate" category="Operate"
+         targetitemtype="Fabricator" targetitems="fabricator,medicalfabricator"
+         options="screwdriver,wrench"
+         color="74,96,137,255"
+         mustmanuallyassign="true">
+    <sprite texture="%ModDir%/Content/Icons/fabricate.png" sourcerect="0,0,256,256" />
+  </Order>
+</Orders>

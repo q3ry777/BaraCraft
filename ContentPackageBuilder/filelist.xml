@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<ContentPackage name="%ModName%" modversion="0.2.0">
+  <PluginInfo file="%ModDir%/PluginInfo.xml" />
+  <Orders file="%ModDir%/Content/Orders.xml" />
+  <Text file="%ModDir%/Content/Texts/English.xml" />
+  <Text file="%ModDir%/Content/Texts/Russian.xml" />
+</ContentPackage>
