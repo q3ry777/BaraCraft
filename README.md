@@ -1,21 +1,74 @@
 # BotFabricate
 
-Barotrauma plugin: a crew order **Fabricate** — the bot walks to a fabricator and crafts the chosen item.
+Мод (плагин) для **Barotrauma**: новый приказ экипажу — **«Изготовить» (Fabricate)**.
+Бот-помощник подходит к фабрикатору и запускает крафт выбранного предмета.
 
-- The recipe list in the order menu is chosen in-game, in the mod settings (host / ManageSettings only) and synced to everyone.
-- Any player can give the order.
-- Ingredients: the fabricator takes them from its input slot, from containers linked to it in the sub editor,
-  and from the bot's own inventory. The bot does **not** search the sub (yet).
+> ⚠️ **Статус: экспериментальный.** Мод собирается (проверено в GitHub Actions), но в самой игре его работа
+> ещё не подтверждена. Если что-то не работает — см. раздел «Проблемы» в [инструкции](docs/INSTRUCTION.md)
+> и создайте issue.
 
-## Build
+## Возможности
 
-GitHub: push to `main` (or run the workflow manually) — *Actions → Build mod → Artifacts → BotFabricate.zip*.
-Tag `v0.2.0` — the zip is attached to a GitHub Release.
+- Новый пункт в меню приказов — **Fabricate** (иконка в стиле игры).
+- Работает с обычным и медицинским фабрикатором.
+- **Список рецептов в меню выбирает хост** прямо в игре: *Settings → Mod Settings → BotFabricate*
+  (поиск по названию и галочки). Список сохраняется и синхронизируется со всеми игроками.
+- Давать приказ может любой игрок.
+- Список рецептов строится из игры автоматически, поэтому рецепты из других модов тоже доступны.
 
-Local: copy `UserBuildData.props.example` to `UserBuildData.props`, set `ModDeployDir` to your `LocalMods`, open `WindowsSolution.sln`.
+## Как это работает с ингредиентами
 
-## Install
+Бот **сам по подлодке ингредиенты не ищет**. Фабрикатор берёт их из трёх мест:
 
-Unzip so that you get `LocalMods/BotFabricate/filelist.xml`, then enable the mod in the game.
+1. входной слот фабрикатора;
+2. контейнеры, **связанные** с фабрикатором в редакторе подлодки (шкафчики рядом);
+3. инвентарь самого бота.
 
-Based on https://github.com/FakeFishGames/BaseBaroPlugin
+Если чего-то не хватает, нет питания или нет места в выходном слоте — бот отменяет приказ.
+Готовый предмет остаётся в выходном слоте фабрикатора.
+
+## Быстрый старт
+
+1. Скачайте `BotFabricate.zip` из [Releases](https://github.com/q3ry777/BaraCraft/releases).
+2. Распакуйте так, чтобы получилось `...\Barotrauma\LocalMods\BotFabricate\filelist.xml`
+   (Windows: `%LOCALAPPDATA%\Daedalic Entertainment GmbH\Barotrauma\LocalMods`).
+3. В игре включите мод в *Settings → Mods*, перезапустите игру, если попросит.
+4. Выберите рецепты: *Settings → Mod Settings → BotFabricate*.
+5. Положите ингредиенты в фабрикатор, выберите бота и дайте ему приказ **Fabricate**.
+
+Полное описание — в **[docs/INSTRUCTION.md](docs/INSTRUCTION.md)**.
+
+## Важно для мультиплеера
+
+- Мод нужно установить **всем игрокам и серверу вручную**: плагины игра с сервера не скачивает.
+- Версии игры у всех должны совпадать.
+- Менять список рецептов может только хост (или игрок с правом *ManageSettings*).
+
+## Ограничения
+
+- Бот не ходит за ингредиентами по судну (возможное будущее расширение).
+- В меню приказа показываются только выбранные хостом рецепты, не более нескольких десятков —
+  длинный список неудобен, а номер опции передаётся по сети одним байтом.
+- До первого выбора хоста в меню видны две запасные опции (отвёртка и гаечный ключ из `Orders.xml`).
+
+## Сборка из исходников
+
+Игра для сборки не нужна: проект собирается против NuGet-пакетов `Barotrauma.ReferenceAssemblies.*`.
+
+- **GitHub:** любой push в `main` запускает сборку (*Actions → Build mod → Artifacts*).
+  Тег вида `v0.2.0` создаёт релиз с `BotFabricate.zip`.
+- **Локально:** нужен .NET 8 SDK. Скопируйте `UserBuildData.props.example` в `UserBuildData.props`,
+  укажите в нём `ModDeployDir` (папка `LocalMods`) и соберите `WindowsSolution.sln`
+  (или `dotnet build ClientProject/WindowsClient.csproj -c Release`).
+
+### Структура
+
+| Путь | Что внутри |
+|---|---|
+| `SharedProject/SharedSource/Plugin.cs` | точка входа плагина |
+| `SharedProject/SharedSource/AIObjectiveFabricate.cs` | цель ИИ: подойти к фабрикатору и запустить крафт |
+| `SharedProject/SharedSource/OrderOptionsPatcher.cs` | подмена списка опций приказа выбранными рецептами |
+| `SharedProject/SharedSource/RecipeListSetting.cs` | настройка со списком рецептов и окно выбора |
+| `ContentPackageBuilder/Content/` | `Orders.xml`, тексты (EN/RU), иконка приказа |
+
+Основано на шаблоне [FakeFishGames/BaseBaroPlugin](https://github.com/FakeFishGames/BaseBaroPlugin).
