@@ -39,6 +39,7 @@ public class AIObjectiveFabricate : AIObjective
     private readonly FabricationRecipe? recipe;
     private AIObjectiveGoTo? gotoObjective;
     private bool started;
+    private bool loggedWalking;
     private float timeout = 180f;
 
     public AIObjectiveFabricate(Fabricator fab, Identifier recipeItem, Character character, AIObjectiveManager manager, float priorityModifier = 1)
@@ -48,19 +49,34 @@ public class AIObjectiveFabricate : AIObjective
         recipe = FabricatorUtil.FindRecipe(fab, recipeItem);
     }
 
+    // Та же проверка, что и в ванильных AIObjectiveOperateItem / внутри AIObjectiveGoTo.
+    // Если проверки расходятся, бот "доходит", но считает, что взаимодействовать нельзя, и зацикливается на месте.
+    private bool CanInteract() => character.CanInteractWith(fab.Item, out _, checkLinked: false, allowHiddenItems: true);
+
     protected override void Act(float deltaTime)
     {
         if (!started) { timeout -= deltaTime; } // таймаут — только на дорогу и запуск, а не на сам крафт
         if (recipe == null) { FabricatorUtil.Log("recipe not found, abandoning"); Abandon = true; return; }
-        if (timeout <= 0) { FabricatorUtil.Log("timed out, abandoning"); Abandon = true; return; }
-        if (subObjectives.Any()) { return; }
-        if (started) { return; } // Wait for fabrication to finish.
+        if (timeout <= 0) { FabricatorUtil.Log("timed out before crafting started, abandoning"); Abandon = true; return; }
+        if (started) { return; } // ждём окончания крафта
 
-        if (!character.CanInteractWith(fab.Item))
+        if (!CanInteract() || character.IsClimbing)
         {
+            if (!loggedWalking) { loggedWalking = true; FabricatorUtil.Log($"{character.Name} is walking to {fab.Item.Name}"); }
             TryAddSubObjective(ref gotoObjective,
-                constructor: () => new AIObjectiveGoTo(fab.Item, character, objectiveManager, priorityModifier: PriorityModifier),
-                onAbandon: () => Abandon = true);
+                () => new AIObjectiveGoTo(fab.Item, character, objectiveManager, minimumCloseEnoughDistance: 50)
+                {
+                    DialogueIdentifier = AIObjectiveGoTo.DialogCannotReachTarget,
+                    TargetName = fab.Item.Name,
+                    endNodeFilter = AIObjectiveGetItem.CreateEndNodeFilter(fab.Item),
+                    requiredCondition = CanInteract
+                },
+                onCompleted: () => RemoveSubObjective(ref gotoObjective),
+                onAbandon: () =>
+                {
+                    FabricatorUtil.Log($"{character.Name} cannot reach {fab.Item.Name}, abandoning");
+                    Abandon = true;
+                });
             return;
         }
 
@@ -75,8 +91,14 @@ public class AIObjectiveFabricate : AIObjective
         int amount = fab.AmountToFabricate;
         if (!FabricatorUtil.TrySetAmountRemaining(fab, amount)) { amount = 1; }
 
-        // с выбранным фабрикатором он берёт ингредиенты и из инвентаря бота, и из связанных шкафов
-        character.SelectedItem = fab.Item;
+        // Выбираем фабрикатор так же, как это делает ванильная цель, — тогда он учитывает инвентарь бота как источник ингредиентов.
+        character.SelectedCharacter = null;
+        if (character.SelectedItem != fab.Item && character.SelectedSecondaryItem != fab.Item)
+        {
+            fab.Item.TryInteract(character, forceSelectKey: true);
+            if (character.SelectedItem != fab.Item) { character.SelectedItem = fab.Item; }
+        }
+
         FabricatorUtil.StartMethod.Invoke(fab, new object?[] { recipe, character, true });
         started = fab.IsActive;
         if (started) { FabricatorUtil.Log($"started: {amount} x '{recipe.TargetItemPrefabIdentifier}'"); }
