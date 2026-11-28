@@ -2,9 +2,7 @@
 using Barotrauma;
 using Barotrauma.Items.Components;
 using Barotrauma.Plugins;
-using System.Collections.Immutable;
 using System.Linq;
-using System.Reflection;
 
 namespace BotFabricate;
 
@@ -14,13 +12,20 @@ public class FabricateObjectiveFactory : IOrderObjectiveFactory
     {
         if (order.Identifier != "fabricate") { return null; }
 
-        // Barotrauma may not resolve TargetItemComponent for this order.
-        // Fall back to the target Item and retrieve its Fabricator component directly.
-        Fabricator? fab = order.TargetItemComponent as Fabricator
-            ?? (order.TargetEntity as Item)?.GetComponent<Fabricator>();
-
-        if (fab == null) { return null; }
-
+        // Цель приказа может быть не задана или быть не тем фабрикатором (обычный/медицинский) —
+        // тогда берём любой фабрикатор с нужным рецептом, ближайший к боту.
+        var fab = order.TargetItemComponent as Fabricator
+                  ?? (order.TargetEntity as Item)?.GetComponent<Fabricator>();
+        if (fab == null || FabricatorUtil.FindRecipe(fab, order.Option) == null)
+        {
+            fab = FabricatorUtil.FindFabricator(character, order.Option);
+        }
+        if (fab == null)
+        {
+            FabricatorUtil.Log($"no fabricator with recipe '{order.Option}' found (target: {order.TargetItemComponent?.GetType().Name ?? "none"})");
+            return null;
+        }
+        FabricatorUtil.Log($"order accepted: {character.Name} -> '{order.Option}' at {fab.Item.Name}");
         return new AIObjectiveFabricate(fab, order.Option, character, objectiveManager, priorityModifier);
     }
 }
@@ -29,11 +34,6 @@ public class AIObjectiveFabricate : AIObjective
 {
     public override Identifier Identifier { get; set; } = "fabricateitem".ToIdentifier();
     protected override bool AllowInFriendlySubs => true;
-
-    // StartFabricating and fabricationRecipes are private in vanilla; use reflection.
-    private static readonly BindingFlags Flags = BindingFlags.NonPublic | BindingFlags.Instance;
-    private static readonly MethodInfo StartMethod = typeof(Fabricator).GetMethod("StartFabricating", Flags)!;
-    private static readonly FieldInfo RecipesField = typeof(Fabricator).GetField("fabricationRecipes", Flags)!;
 
     private readonly Fabricator fab;
     private readonly FabricationRecipe? recipe;
@@ -45,14 +45,14 @@ public class AIObjectiveFabricate : AIObjective
         : base(character, manager, priorityModifier)
     {
         this.fab = fab;
-        var recipes = (ImmutableDictionary<uint, FabricationRecipe>)RecipesField.GetValue(fab)!;
-        recipe = recipes.Values.FirstOrDefault(r => r.TargetItemPrefabIdentifier == recipeItem);
+        recipe = FabricatorUtil.FindRecipe(fab, recipeItem);
     }
 
     protected override void Act(float deltaTime)
     {
         timeout -= deltaTime;
-        if (recipe == null || timeout <= 0) { Abandon = true; return; }
+        if (recipe == null) { FabricatorUtil.Log("recipe not found, abandoning"); Abandon = true; return; }
+        if (timeout <= 0) { FabricatorUtil.Log("timed out, abandoning"); Abandon = true; return; }
         if (subObjectives.Any()) { return; }
         if (started) { return; } // Wait for fabrication to finish.
 
@@ -64,12 +64,22 @@ public class AIObjectiveFabricate : AIObjective
             return;
         }
 
-        // The fabricator can take ingredients from its input slot, linked containers,
-        // and the bot's inventory.
+        if (FabricatorUtil.StartMethod == null)
+        {
+            FabricatorUtil.Log("Fabricator.StartFabricating not found (game version changed?)");
+            Abandon = true;
+            return;
+        }
+
+        // с выбранным фабрикатором он берёт ингредиенты и из инвентаря бота, и из связанных шкафов
         character.SelectedItem = fab.Item;
-        StartMethod.Invoke(fab, new object?[] { recipe, character, true });
+        FabricatorUtil.StartMethod.Invoke(fab, new object?[] { recipe, character, true });
         started = fab.IsActive;
-        if (!started) { Abandon = true; } // Missing ingredients, power, or output space.
+        if (!started)
+        {
+            FabricatorUtil.Log("crafting did not start (missing ingredients / no power / output slot full)");
+            Abandon = true;
+        }
     }
 
     protected override bool CheckObjectiveState() => started && !fab.IsActive;
