@@ -268,6 +268,10 @@ public class AIObjectiveFabricate : AIObjective
         FabricatorUtil.Say(character, text);
         finished = true;
         if (character.SelectedItem == fab.Item) { character.SelectedItem = null; }
+
+        // Игра снимает приказ из очереди только по событию Abandoned (Completed подписан лишь у ванильных приказов),
+        // поэтому в конце «отменяем» цель — так приказ снимается, и его можно выдать заново из списка экипажа.
+        Abandon = true;
     }
 
     protected override bool CheckObjectiveState() => finished;
