@@ -11,4 +11,15 @@
   <OrderName.fabricate20>Изготовить ×20</OrderName.fabricate20>
   <OrderNameContextual.fabricate20>Изготовить предмет ×20</OrderNameContextual.fabricate20>
   <OrderOptions.fabricate20>Отвёртка,Гаечный ключ</OrderOptions.fabricate20>
+  <!-- реплики бота -->
+  <botfabricate.done>Готово: [done] × [item].</botfabricate.done>
+  <botfabricate.partial>Сделал [done] из [amount] × [item].</botfabricate.partial>
+  <botfabricate.stored>Сложил в [container].</botfabricate.stored>
+  <botfabricate.leftinslot>Остались в выходном слоте фабрикатора.</botfabricate.leftinslot>
+  <botfabricate.nopower>Фабрикатору не хватает питания.</botfabricate.nopower>
+  <botfabricate.outputfull>Выходной слот занят — некуда класть [item].</botfabricate.outputfull>
+  <botfabricate.missing>Не хватает: [list].</botfabricate.missing>
+  <botfabricate.norecipe>Я не знаю рецепт: [item].</botfabricate.norecipe>
+  <botfabricate.nofabricator>На подлодке нет фабрикатора с рецептом: [item].</botfabricate.nofabricator>
+  <botfabricate.unknown>Не получилось запустить крафт.</botfabricate.unknown>
 </infotexts>

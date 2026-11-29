@@ -1,6 +1,7 @@
 #nullable enable
 using Barotrauma;
 using Barotrauma.Items.Components;
+using Barotrauma.Networking;
 using Barotrauma.Plugins;
 using Microsoft.Xna.Framework;
 using System.Collections.Generic;
@@ -68,4 +69,72 @@ public static class FabricatorUtil
             .Where(c => c != null && c.HasRequiredItems(character, addMessage: false) && c.Inventory.CanBePut(item))
             .OrderBy(c => Vector2.DistanceSquared(c!.Item.WorldPosition, character.WorldPosition))
             .FirstOrDefault();
+
+    // ---------------------------------------------------------------- реплики бота
+
+    /// <summary>Локализованный текст мода (ключи botfabricate.* в Content/Texts) с подстановкой [переменных].</summary>
+    public static string Msg(string key, params (string name, string value)[] vars)
+    {
+        LocalizedString text = TextManager.Get("botfabricate." + key);
+        foreach (var (name, value) in vars) { text = text.Replace(name.ToIdentifier(), value); }
+        return text.Value;
+    }
+
+    /// <summary>Бот говорит фразу (пузырь над головой и чат) и дублируем её в консоль F3.</summary>
+    public static void Say(Character character, string text)
+    {
+        Log($"{character.Name}: {text}");
+        character.Speak(text, ChatMessageType.Default, 0.0f, "botfabricate".ToIdentifier(), 0.0f);
+    }
+
+    /// <summary>Чего не хватает для рецепта (приблизительно повторяет проверку фабрикатора): «Сталь ×2, Пластик ×1».</summary>
+    public static string MissingIngredients(Fabricator fab, FabricationRecipe recipe, Character character)
+    {
+        var pool = new List<Item>();
+        pool.AddRange(fab.InputContainer.Inventory.AllItems);
+        foreach (var linked in fab.Item.linkedTo.OfType<Item>())
+        {
+            var container = linked.GetComponent<ItemContainer>();
+            if (container == null || !container.HasRequiredItems(character, addMessage: false)) { continue; }
+            var deconstructor = linked.GetComponent<Deconstructor>();
+            if (deconstructor != null) { container = deconstructor.OutputContainer; }
+            pool.AddRange(container.Inventory.AllItems);
+        }
+        if (character.Inventory != null) { pool.AddRange(character.Inventory.AllItems); }
+        for (int i = 0; i < pool.Count; i++) // вложенные контейнеры, как в игре
+        {
+            var nested = pool[i].GetComponent<ItemContainer>();
+            if (nested != null) { pool.AddRange(nested.Inventory.AllItems); }
+        }
+
+        var used = new HashSet<Item>();
+        var missing = new List<string>();
+        foreach (var req in recipe.RequiredItems.OrderBy(r => r.ItemPrefabs.Count()))
+        {
+            int have = 0;
+            foreach (var item in pool)
+            {
+                if (have >= req.Amount) { break; }
+                if (used.Contains(item) || !req.MatchesItem(item) || !req.IsConditionSuitable(item.ConditionPercentage)) { continue; }
+                used.Add(item);
+                have++;
+            }
+            if (have < req.Amount) { missing.Add($"{req.FirstMatchingPrefab?.Name.Value ?? "?"} ×{req.Amount - have}"); }
+        }
+        return string.Join(", ", missing);
+    }
+
+    /// <summary>Почему крафт не запускается / остановился — фраза для игрока.</summary>
+    public static string Diagnose(Fabricator fab, FabricationRecipe recipe, Character character)
+    {
+        string item = recipe.TargetItem.Name.Value;
+        if (fab.MissingRequiredRecipe(recipe, character)) { return Msg("norecipe", ("[item]", item)); }
+        if (!fab.HasPower) { return Msg("nopower"); }
+        if (fab.OutputContainer != null && !fab.OutputContainer.Inventory.CanProbablyBePut(recipe.TargetItem))
+        {
+            return Msg("outputfull", ("[item]", item));
+        }
+        string missing = MissingIngredients(fab, recipe, character);
+        return missing.Length > 0 ? Msg("missing", ("[list]", missing)) : Msg("unknown");
+    }
 }

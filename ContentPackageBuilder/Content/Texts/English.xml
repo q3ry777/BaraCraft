@@ -11,4 +11,15 @@
   <OrderName.fabricate20>Fabricate ×20</OrderName.fabricate20>
   <OrderNameContextual.fabricate20>Fabricate item ×20</OrderNameContextual.fabricate20>
   <OrderOptions.fabricate20>Screwdriver,Wrench</OrderOptions.fabricate20>
+  <!-- реплики бота -->
+  <botfabricate.done>Done: [done] × [item].</botfabricate.done>
+  <botfabricate.partial>Made [done] of [amount] × [item].</botfabricate.partial>
+  <botfabricate.stored>Stored in [container].</botfabricate.stored>
+  <botfabricate.leftinslot>They are left in the fabricator's output slot.</botfabricate.leftinslot>
+  <botfabricate.nopower>The fabricator has no power.</botfabricate.nopower>
+  <botfabricate.outputfull>The output slot is full — nowhere to put [item].</botfabricate.outputfull>
+  <botfabricate.missing>Missing: [list].</botfabricate.missing>
+  <botfabricate.norecipe>I don't know the recipe for [item].</botfabricate.norecipe>
+  <botfabricate.nofabricator>There is no fabricator with the recipe for [item] on the submarine.</botfabricate.nofabricator>
+  <botfabricate.unknown>I couldn't start crafting.</botfabricate.unknown>
 </infotexts>

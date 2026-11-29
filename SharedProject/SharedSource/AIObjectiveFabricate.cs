@@ -24,12 +24,36 @@ public class FabricateObjectiveFactory : IOrderObjectiveFactory
         }
         if (fab == null)
         {
-            FabricatorUtil.Log($"no fabricator with recipe '{order.Option}' found on the player's submarine");
-            return null;
+            // не возвращаем null (игра пишет красную ошибку в консоль) — бот просто сообщает причину
+            string name = ItemPrefab.Prefabs.TryGet(order.Option, out var prefab) ? prefab.Name.Value : order.Option.Value;
+            return new AIObjectiveFabricateRefusal(FabricatorUtil.Msg("nofabricator", ("[item]", name)), character, objectiveManager, priorityModifier);
         }
         FabricatorUtil.Log($"order accepted: {character.Name} -> {amount} x '{order.Option}' at {fab.Item.Name}");
         return new AIObjectiveFabricate(fab, order.Option, amount, character, objectiveManager, priorityModifier);
     }
+}
+
+/// <summary>Приказ, который нельзя выполнить: бот говорит причину и сразу отменяет приказ.</summary>
+public class AIObjectiveFabricateRefusal : AIObjective
+{
+    public override Identifier Identifier { get; set; } = "fabricaterefusal".ToIdentifier();
+    protected override bool AllowInFriendlySubs => true;
+    private readonly string message;
+    private bool said;
+
+    public AIObjectiveFabricateRefusal(string message, Character character, AIObjectiveManager manager, float priorityModifier = 1)
+        : base(character, manager, priorityModifier)
+    {
+        this.message = message;
+    }
+
+    protected override void Act(float deltaTime)
+    {
+        if (!said) { said = true; FabricatorUtil.Say(character, message); }
+        Abandon = true;
+    }
+
+    protected override bool CheckObjectiveState() => false;
 }
 
 public class AIObjectiveFabricate : AIObjective
@@ -37,16 +61,25 @@ public class AIObjectiveFabricate : AIObjective
     public override Identifier Identifier { get; set; } = "fabricateitem".ToIdentifier();
     protected override bool AllowInFriendlySubs => true;
 
+    private enum Phase { Craft, Wait, Deposit }
+
     private readonly Fabricator fab;
     private readonly FabricationRecipe? recipe;
     private readonly int amount;
+
+    private Phase phase = Phase.Craft;
     private AIObjectiveGoTo? gotoObjective;
     private AIObjectiveGoTo? depositGoto;
-    private bool started;
-    private bool depositDone;
+    private bool finished;
     private bool loggedWalking;
-    private float timeout = 180f;
+
+    private int produced;            // сколько штук сделано за всё время приказа
+    private int cycleBefore;         // сколько таких предметов уже лежало в выходном слоте перед запуском порции
+    private int cycles;              // защита от бесконечного цикла
+    private string? lastContainerName;
+    private float timeout = 180f;    // на дорогу и запуск (обновляется для каждой порции)
     private float depositTimeout = 60f;
+    private float noPowerTime;
 
     public AIObjectiveFabricate(Fabricator fab, Identifier recipeItem, int amount, Character character, AIObjectiveManager manager, float priorityModifier = 1)
         : base(character, manager, priorityModifier)
@@ -69,18 +102,25 @@ public class AIObjectiveFabricate : AIObjective
             requiredCondition = () => CanInteract(target)
         };
 
+    private int CountProduct() =>
+        fab.OutputContainer?.Inventory.AllItems.Count(i => i.Prefab == recipe!.TargetItem) ?? 0;
+
     protected override void Act(float deltaTime)
     {
         if (recipe == null) { FabricatorUtil.Log("recipe not found, abandoning"); Abandon = true; return; }
 
-        if (started)
+        switch (phase)
         {
-            if (fab.IsActive) { return; } // ждём окончания крафта (таймаут на него не распространяется)
-            DepositStep(deltaTime);
-            return;
+            case Phase.Craft: CraftStep(deltaTime); break;
+            case Phase.Wait: WaitStep(deltaTime); break;
+            case Phase.Deposit: DepositStep(deltaTime); break;
         }
+    }
 
-        timeout -= deltaTime; // таймаут — только на дорогу и запуск
+    /// <summary>Дойти до фабрикатора и запустить очередную порцию (сколько осталось сделать).</summary>
+    private void CraftStep(float deltaTime)
+    {
+        timeout -= deltaTime;
         if (timeout <= 0) { FabricatorUtil.Log("timed out before crafting started, abandoning"); Abandon = true; return; }
 
         if (!CanInteract(fab.Item) || character.IsClimbing)
@@ -104,8 +144,9 @@ public class AIObjectiveFabricate : AIObjective
             return;
         }
 
-        // Количество серии задаёт сам приказ (x1/x5/x10/x20).
-        if (!FabricatorUtil.TrySetAmountRemaining(fab, amount)) { FabricatorUtil.Log("amountRemaining not found, crafting 1 item"); }
+        // Количество порции — сколько ещё осталось сделать; серия идёт средствами самого фабрикатора.
+        int remaining = amount - produced;
+        if (!FabricatorUtil.TrySetAmountRemaining(fab, remaining)) { FabricatorUtil.Log("amountRemaining not found, crafting 1 item"); }
 
         // Выбираем фабрикатор так же, как это делает ванильная цель, — тогда он учитывает инвентарь бота как источник ингредиентов.
         character.SelectedCharacter = null;
@@ -115,30 +156,60 @@ public class AIObjectiveFabricate : AIObjective
             if (character.SelectedItem != fab.Item) { character.SelectedItem = fab.Item; }
         }
 
+        cycleBefore = CountProduct();
         FabricatorUtil.StartMethod.Invoke(fab, new object?[] { recipe, character, true });
-        started = fab.IsActive;
-        if (started) { FabricatorUtil.Log($"started: {amount} x '{recipe.TargetItemPrefabIdentifier}'"); }
+        if (fab.IsActive)
+        {
+            FabricatorUtil.Log($"started: {remaining} x '{recipe!.TargetItemPrefabIdentifier}'");
+            noPowerTime = 0;
+            phase = Phase.Wait;
+        }
         else
         {
-            FabricatorUtil.Log("crafting did not start (missing ingredients / no power / output slot full)");
-            Abandon = true;
+            // не запустилось: нет ингредиентов / питания / места / рецепта
+            Finish(FabricatorUtil.Diagnose(fab, recipe!, character));
         }
     }
 
-    /// <summary>После крафта: переложить готовые предметы из выходного слота в ящик, привязанный к фабрикатору.</summary>
+    /// <summary>Ждём конца порции. Фабрикатор останавливается, когда всё сделано, кончились ингредиенты или заполнился выходной слот.</summary>
+    private void WaitStep(float deltaTime)
+    {
+        if (fab.IsActive)
+        {
+            // сторож: без питания крафт не движется — не стоим вечно
+            noPowerTime = fab.HasPower ? 0 : noPowerTime + deltaTime;
+            if (noPowerTime > 20)
+            {
+                FabricatorUtil.Say(character, FabricatorUtil.Msg("nopower"));
+                Abandon = true;
+            }
+            return;
+        }
+
+        produced += System.Math.Max(0, CountProduct() - cycleBefore);
+        depositTimeout = 60f;
+        phase = Phase.Deposit;
+    }
+
+    /// <summary>Переложить готовые предметы из выходного слота в ящик, привязанный к фабрикатору; затем следующая порция или финиш.</summary>
     private void DepositStep(float deltaTime)
     {
         depositTimeout -= deltaTime;
-        if (depositTimeout <= 0) { FabricatorUtil.Log("could not reach the linked container in time, items stay in the output slot"); FinishDeposit(); return; }
+        if (depositTimeout <= 0)
+        {
+            FabricatorUtil.Log("could not reach the linked container in time, items stay in the output slot");
+            AfterDeposit();
+            return;
+        }
 
-        var items = fab.OutputContainer?.Inventory.AllItems.Distinct().ToList() ?? new List<Item>();
-        if (items.Count == 0) { FinishDeposit(); return; }
+        var items = fab.OutputContainer?.Inventory.AllItems.Where(i => i.Prefab == recipe!.TargetItem).Distinct().ToList() ?? new List<Item>();
+        if (items.Count == 0) { AfterDeposit(); return; }
 
         var target = FabricatorUtil.FindLinkedContainer(fab, character, items[0]);
         if (target == null)
         {
             FabricatorUtil.Log("no linked container with free space — items stay in the fabricator's output slot");
-            FinishDeposit();
+            AfterDeposit();
             return;
         }
 
@@ -150,7 +221,7 @@ public class AIObjectiveFabricate : AIObjective
                 onAbandon: () =>
                 {
                     FabricatorUtil.Log($"{character.Name} cannot reach {target.Item.Name}, items stay in the output slot");
-                    FinishDeposit();
+                    AfterDeposit();
                 });
             return;
         }
@@ -160,17 +231,44 @@ public class AIObjectiveFabricate : AIObjective
         {
             var container = FabricatorUtil.FindLinkedContainer(fab, character, item);
             if (container == null) { break; }
-            if (container.Inventory.TryPutItem(item, character)) { moved++; }
+            if (container.Inventory.TryPutItem(item, character)) { moved++; lastContainerName = container.Item.Name; }
         }
         FabricatorUtil.Log($"moved {moved} of {items.Count} item(s) to {target.Item.Name}");
-        FinishDeposit();
+        AfterDeposit();
     }
 
-    private void FinishDeposit()
+    private void AfterDeposit()
     {
-        depositDone = true;
+        if (produced >= amount) { Finish(null); return; }
+        if (++cycles >= 30) { Finish(FabricatorUtil.Msg("unknown")); return; }
+        timeout = 180f;
+        phase = Phase.Craft; // докручиваем: ещё одна порция (если ингредиенты есть, а слот освободился)
+    }
+
+    /// <summary>Итог: что сделано, где лежит и (если не всё) почему.</summary>
+    private void Finish(string? reason)
+    {
+        string item = recipe!.TargetItem.Name.Value;
+        string text;
+        if (produced >= amount) { text = FabricatorUtil.Msg("done", ("[done]", produced.ToString()), ("[item]", item)); }
+        else if (produced > 0)
+        {
+            text = FabricatorUtil.Msg("partial", ("[done]", produced.ToString()), ("[amount]", amount.ToString()), ("[item]", item));
+            if (!string.IsNullOrEmpty(reason)) { text += " " + reason; }
+        }
+        else { text = reason ?? FabricatorUtil.Msg("unknown"); }
+
+        if (produced > 0)
+        {
+            int left = CountProduct();
+            if (left > 0) { text += " " + FabricatorUtil.Msg("leftinslot"); }
+            else if (lastContainerName != null) { text += " " + FabricatorUtil.Msg("stored", ("[container]", lastContainerName)); }
+        }
+
+        FabricatorUtil.Say(character, text);
+        finished = true;
         if (character.SelectedItem == fab.Item) { character.SelectedItem = null; }
     }
 
-    protected override bool CheckObjectiveState() => started && !fab.IsActive && depositDone;
+    protected override bool CheckObjectiveState() => finished;
 }
