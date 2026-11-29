@@ -1,11 +1,32 @@
 <Orders>
-  <!-- Запасные опции: пока хост не выбрал рецепты, в меню видны они.
-       После выбора мод сам подменяет Options/OptionNames/OptionTargetItems этого приказа. -->
+  <!-- Четыре приказа — по одному на количество (x1/x5/x10/x20). Игрок выбирает приказ, затем рецепт.
+       Запасные options показываются, пока хост не выбрал рецепты; потом мод подменяет их выбранными. -->
   <Order identifier="fabricate" category="Operate"
          targetitemtype="Fabricator" targetitems="fabricator,medicalfabricator"
          options="screwdriver,wrench"
          color="74,96,137,255"
          mustmanuallyassign="true">
     <sprite texture="%ModDir%/Content/Icons/fabricate.png" sourcerect="0,0,256,256" />
+  </Order>
+  <Order identifier="fabricate5" category="Operate"
+         targetitemtype="Fabricator" targetitems="fabricator,medicalfabricator"
+         options="screwdriver,wrench"
+         color="74,96,137,255"
+         mustmanuallyassign="true">
+    <sprite texture="%ModDir%/Content/Icons/fabricate5.png" sourcerect="0,0,256,256" />
+  </Order>
+  <Order identifier="fabricate10" category="Operate"
+         targetitemtype="Fabricator" targetitems="fabricator,medicalfabricator"
+         options="screwdriver,wrench"
+         color="74,96,137,255"
+         mustmanuallyassign="true">
+    <sprite texture="%ModDir%/Content/Icons/fabricate10.png" sourcerect="0,0,256,256" />
+  </Order>
+  <Order identifier="fabricate20" category="Operate"
+         targetitemtype="Fabricator" targetitems="fabricator,medicalfabricator"
+         options="screwdriver,wrench"
+         color="74,96,137,255"
+         mustmanuallyassign="true">
+    <sprite texture="%ModDir%/Content/Icons/fabricate20.png" sourcerect="0,0,256,256" />
   </Order>
 </Orders>

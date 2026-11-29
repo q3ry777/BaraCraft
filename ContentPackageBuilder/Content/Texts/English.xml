@@ -1,5 +1,14 @@
 <infotexts language="English">
-  <OrderName.fabricate>Fabricate</OrderName.fabricate>
-  <OrderNameContextual.fabricate>Fabricate item</OrderNameContextual.fabricate>
+  <OrderName.fabricate>Fabricate ×1</OrderName.fabricate>
+  <OrderNameContextual.fabricate>Fabricate item ×1</OrderNameContextual.fabricate>
   <OrderOptions.fabricate>Screwdriver,Wrench</OrderOptions.fabricate>
+  <OrderName.fabricate5>Fabricate ×5</OrderName.fabricate5>
+  <OrderNameContextual.fabricate5>Fabricate item ×5</OrderNameContextual.fabricate5>
+  <OrderOptions.fabricate5>Screwdriver,Wrench</OrderOptions.fabricate5>
+  <OrderName.fabricate10>Fabricate ×10</OrderName.fabricate10>
+  <OrderNameContextual.fabricate10>Fabricate item ×10</OrderNameContextual.fabricate10>
+  <OrderOptions.fabricate10>Screwdriver,Wrench</OrderOptions.fabricate10>
+  <OrderName.fabricate20>Fabricate ×20</OrderName.fabricate20>
+  <OrderNameContextual.fabricate20>Fabricate item ×20</OrderNameContextual.fabricate20>
+  <OrderOptions.fabricate20>Screwdriver,Wrench</OrderOptions.fabricate20>
 </infotexts>

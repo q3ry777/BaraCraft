@@ -11,20 +11,32 @@ namespace BotFabricate;
 public readonly record struct RecipeCandidate(Identifier Id, LocalizedString Name, ImmutableArray<Identifier> Stations, Sprite? Icon);
 
 /// <summary>
-/// Подменяет список опций приказа "fabricate" на выбранные рецепты.
+/// Подменяет список опций приказов "fabricate*" на выбранные рецепты. Приказов несколько — по одному на количество
+/// (x1, x5, x10, x20): сначала игрок выбирает приказ (количество), затем рецепт.
 /// ВАЖНО: опция в сети передаётся индексом, поэтому на сервере и у клиентов список должен быть одинаковым
 /// (он приходит одной настройкой с сервера).
 /// </summary>
 public static class OrderOptionsPatcher
 {
-    public static readonly Identifier OrderId = "fabricate".ToIdentifier();
+    /// <summary>Идентификатор приказа → сколько штук делать.</summary>
+    public static readonly ImmutableDictionary<Identifier, int> Amounts = new Dictionary<Identifier, int>
+    {
+        ["fabricate".ToIdentifier()] = 1,
+        ["fabricate5".ToIdentifier()] = 5,
+        ["fabricate10".ToIdentifier()] = 10,
+        ["fabricate20".ToIdentifier()] = 20,
+    }.ToImmutableDictionary();
+
     private static readonly Identifier[] Stations = { "fabricator".ToIdentifier(), "medicalfabricator".ToIdentifier() };
     private const BindingFlags Flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance;
 
-    private static ImmutableArray<Identifier>? originalOptions;
-    private static ListDictionary<Identifier, LocalizedString>? originalNames;
-    private static ImmutableDictionary<Identifier, ImmutableArray<Identifier>>? originalTargets;
-    private static ImmutableDictionary<Identifier, Sprite>? originalSprites;
+    private sealed record Originals(
+        ImmutableArray<Identifier> Options,
+        ListDictionary<Identifier, LocalizedString> Names,
+        ImmutableDictionary<Identifier, ImmutableArray<Identifier>>? Targets,
+        ImmutableDictionary<Identifier, Sprite> Sprites);
+
+    private static readonly Dictionary<Identifier, Originals> originals = new();
 
     /// <summary>Все предметы, у которых есть рецепт в обычном или медицинском фабрикаторе.</summary>
     public static List<RecipeCandidate> GetCandidates()
@@ -53,28 +65,39 @@ public static class OrderOptionsPatcher
 
     public static void Apply(string value)
     {
-        if (!OrderPrefab.Prefabs.ContainsKey(OrderId)) { return; }
-        var prefab = OrderPrefab.Prefabs[OrderId];
-
-        originalOptions ??= prefab.Options;
-        originalNames ??= prefab.OptionNames;
-        originalTargets ??= (ImmutableDictionary<Identifier, ImmutableArray<Identifier>>?)Field("OptionTargetItems").GetValue(prefab);
-        originalSprites ??= prefab.OptionSprites;
-
         var known = GetCandidates().ToDictionary(c => c.Id);
+        foreach (var orderId in Amounts.Keys)
+        {
+            if (!OrderPrefab.Prefabs.ContainsKey(orderId)) { continue; }
+            ApplyTo(OrderPrefab.Prefabs[orderId], value, known);
+        }
+    }
+
+    private static void ApplyTo(OrderPrefab prefab, string value, Dictionary<Identifier, RecipeCandidate> known)
+    {
+        if (!originals.TryGetValue(prefab.Identifier, out var orig))
+        {
+            orig = new Originals(
+                prefab.Options,
+                prefab.OptionNames,
+                (ImmutableDictionary<Identifier, ImmutableArray<Identifier>>?)Field("OptionTargetItems").GetValue(prefab),
+                prefab.OptionSprites);
+            originals[prefab.Identifier] = orig;
+        }
+
         var chosen = Parse(value).Select(s => s.ToIdentifier()).Where(known.ContainsKey).ToList();
         if (chosen.Count == 0)
         {
             // ничего не выбрано — показываем запасные опции из Orders.xml, но с названиями и иконками предметов
-            chosen = originalOptions.Value.Where(known.ContainsKey).ToList();
+            chosen = orig.Options.Where(known.ContainsKey).ToList();
         }
         if (chosen.Count == 0)
         {
-            Set(prefab, "Options", originalOptions.Value);
-            Set(prefab, "AllOptions", originalOptions.Value.Concat(prefab.HiddenOptions).ToImmutableArray());
-            Set(prefab, "OptionNames", originalNames);
-            Set(prefab, "OptionTargetItems", originalTargets);
-            Set(prefab, "OptionSprites", originalSprites);
+            Set(prefab, "Options", orig.Options);
+            Set(prefab, "AllOptions", orig.Options.Concat(prefab.HiddenOptions).ToImmutableArray());
+            Set(prefab, "OptionNames", orig.Names);
+            Set(prefab, "OptionTargetItems", orig.Targets);
+            Set(prefab, "OptionSprites", orig.Sprites);
             return;
         }
 
